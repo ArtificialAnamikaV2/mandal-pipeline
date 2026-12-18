@@ -243,6 +243,42 @@ export function applyPatch(current, patch, by) {
   return next;
 }
 
+const FIELD_LABELS = {
+  name: 'Naam',
+  phone: 'Phone',
+  trade: 'Trade',
+  rate: 'Rate',
+  clientCompany: 'Client company',
+  companyContact: 'Company contact',
+  interviewDate: 'Interview date',
+  joiningDate: 'Joining date',
+  reason: 'Reason',
+  notes: 'Notes',
+};
+const CHECK_LABELS = {
+  docs: { aadhaar: 'Aadhaar', photo: 'Photo', bank: 'Bank details' },
+  followUp: { day7: '7-din follow-up call', day30: '30-din follow-up call' },
+};
+
+/** Edit me asal me kya badla, staff history ke liye ek line me. Owner ka badlaav card ki history me hota hai. */
+export function describeEdit(before, after) {
+  const parts = [];
+  for (const [group, labels] of Object.entries(CHECK_LABELS)) {
+    for (const [key, label] of Object.entries(labels)) {
+      if (before[group][key] !== after[group][key]) {
+        parts.push(after[group][key] ? `${label} ho gaya` : `${label} ka tick hataya`);
+      }
+    }
+  }
+  for (const [key, label] of Object.entries(FIELD_LABELS)) {
+    if (before[key] === after[key]) continue;
+    const value = Array.from(after[key]);
+    const short = value.length > 60 ? `${value.slice(0, 60).join('')}…` : after[key];
+    parts.push(short ? `${label}: ${short}` : `${label} khaali kiya`);
+  }
+  return parts.join(' · ');
+}
+
 export function applyHandover(current, input, today) {
   const stage = input?.targetStage;
   const by = cleanName(input?.by);
@@ -258,6 +294,9 @@ export function applyHandover(current, input, today) {
   const date = cleanDate(input.date);
   if (stage === 'interview' && !client) {
     throw new ApiError(400, 'client_required', 'Interview ke liye Client company ka naam zaroori hai.');
+  }
+  if (input.expectedOwner && cleanName(input.expectedOwner).toLowerCase() !== current.currentOwner.toLowerCase()) {
+    throw new ApiError(409, 'owner_changed', `Ye card ab ${current.currentOwner} ke paas hai. Aap ise handover nahi kar sakte.`);
   }
   if (input.expectedStage && input.expectedStage !== current.stage) {
     throw new ApiError(

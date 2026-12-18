@@ -6,6 +6,7 @@ import { App } from '../mandal/App';
 import { createEmptyState } from '../mandal/data/seed';
 import { mergeServerState, upsertCandidate } from '../mandal/store/sync';
 import type { Candidate } from '../mandal/types';
+import { buildStaffEvents, nextStep, sectionsFor } from '../mandal/staff/staffData';
 import { computeCandidateAlerts, localDateOf, normalizeStage } from '../mandal/utils';
 
 // Poora MySQL + WebSocket flow server/test/api.test.mjs me test hota hai. Yahan sirf screen ka vyavhaar.
@@ -105,6 +106,44 @@ describe('rules', () => {
       { instanceId: 'x', candidates: [candidate({ rev: 4, name: 'Purana' })], settings: createEmptyState().settings },
     );
     expect(merged.candidates.map((c) => c.name)).toEqual(['Naya', 'Vikram Rajput']);
+  });
+});
+
+describe('staff dashboard', () => {
+  const today = localDateOf(new Date().toISOString());
+  const step = (by: string, to: string, at = new Date().toISOString()) => ({ at, from: 'new' as const, stage: 'visit' as const, by, to });
+
+  it('sirf mere khule card, zaroori pehle', () => {
+    const old = new Date(Date.now() - 4 * 86_400_000).toISOString();
+    const result = sectionsFor(
+      [
+        candidate({ id: 'a', stageAt: old }),
+        candidate({ id: 'b', stage: 'interview', interviewDate: today }),
+        candidate({ id: 'c', history: [step('Anant', 'Mukesh Mandal')] }),
+        candidate({ id: 'd', history: [step('Anant', 'Mukesh Mandal', old)] }),
+        candidate({ id: 'e', currentOwner: 'Hitesh' }),
+        candidate({ id: 'f', stage: 'rejected' }),
+        candidate({ id: 'g', deleted: true }),
+      ],
+      'mukesh mandal',
+      today,
+    );
+    expect(result.urgent.map((c) => c.id)).toEqual(['b', 'a']);
+    expect(result.fresh.map((c) => c.id)).toEqual(['c']);
+    expect(result.rest.map((c) => c.id)).toEqual(['d']);
+  });
+
+  it('history me diya, mila aur edit sahi naam se aata hai', () => {
+    const list = [candidate({ history: [step('Mukesh', 'Hitesh', '2026-02-02T00:00:00Z'), step('Anant', 'Mukesh', '2026-02-01T00:00:00Z')] })];
+    const edit = { id: '1', at: '2026-02-03T00:00:00Z', staff: 'Mukesh', action: 'edit' as const, candidateId: 'c1', candidateName: 'X', detail: 'Photo ho gaya' };
+    expect(buildStaffEvents(list, [edit], 'Mukesh').map((e) => e.title)).toEqual(['Details update ki', 'Hitesh ko handover kiya', 'Anant se mila']);
+    expect(buildStaffEvents(list, [edit], 'Hitesh').map((e) => e.kind)).toEqual(['received']);
+    expect(buildStaffEvents(list, [edit], '')).toHaveLength(3);
+  });
+
+  it('card batata hai ab kya karna hai', () => {
+    expect(nextStep(candidate({ stage: 'visit', docs: { aadhaar: true, photo: false, bank: false } }), today)).toBe('Documents lo: Photo, Bank details.');
+    expect(nextStep(candidate({ stage: 'interview', interviewDate: today, clientCompany: 'Apex' }), today)).toMatch(/Aaj interview hai \(Apex\)/);
   });
 });
 

@@ -67,6 +67,8 @@ export function CandidateDrawer() {
     unarchiveCandidate,
     modal,
     openModal,
+    staffMode,
+    state,
     pushToast,
     tradeSuggestions,
     clientSuggestions,
@@ -112,6 +114,10 @@ export function CandidateDrawer() {
   }
 
   const stageMeta = STAGE_MAP[selectedCandidate.stage];
+  // Staff sirf wahi card badal sakta hai jo abhi uske paas hai; baaki dekh sakta hai.
+  const readOnly =
+    staffMode &&
+    selectedCandidate.currentOwner.toLowerCase() !== state.activeUser.name.toLowerCase();
   const alerts = computeCandidateAlerts(selectedCandidate);
   const { docs, followUp, phone } = selectedCandidate;
   const telUrl = buildTelUrl(phone);
@@ -204,7 +210,7 @@ export function CandidateDrawer() {
               activeIndex={activeStageIndex}
               inactive={selectedCandidate.stage === 'rejected'}
               onSelect={(id) => {
-                if (id !== selectedCandidate.stage) {
+                if (!readOnly && id !== selectedCandidate.stage) {
                   openModal({
                     type: 'handover',
                     candidateId: selectedCandidate.id,
@@ -217,8 +223,13 @@ export function CandidateDrawer() {
         </div>
       }
       footer={
+        readOnly ? (
+          <div className="mw-drawer-footer">
+            Ye card ab {selectedCandidate.currentOwner} ke paas hai. Aap sirf dekh sakte ho.
+          </div>
+        ) : (
         <div className="mw-drawer-footer">
-          <TactileButton
+          {!staffMode && <TactileButton
             variant="danger"
             size="sm"
             type="button"
@@ -230,9 +241,9 @@ export function CandidateDrawer() {
             }
           >
             <Trash2 size={14} /> Delete
-          </TactileButton>
+          </TactileButton>}
           <div className="mw-drawer-footer-right">
-            {(selectedCandidate.stage === 'working' ||
+            {!staffMode && (selectedCandidate.stage === 'working' ||
               selectedCandidate.stage === 'rejected') &&
               (selectedCandidate.archived ? (
                 <TactileButton
@@ -277,6 +288,7 @@ export function CandidateDrawer() {
             </TactileButton>
           </div>
         </div>
+        )
       }
     >
       <datalist id={tradeListId}>
@@ -295,6 +307,7 @@ export function CandidateDrawer() {
         ))}
       </datalist>
 
+      <fieldset className="mw-plain-fieldset" disabled={readOnly}>
       {/* Documents & Follow-up Checklists */}
       <div className="mw-drawer-check-grid">
         <section className="mw-check-box" aria-label="Documents checklist">
@@ -397,12 +410,19 @@ export function CandidateDrawer() {
             </div>
           </Field>
           <Field label="Abhi kiske paas" asDiv>
-            <StaffSelect
-              id="ed-owner"
-              ariaLabel="Abhi kiske paas"
-              value={draft.currentOwner}
-              onChange={(value) => setField('currentOwner', value)}
-            />
+            {staffMode ? (
+              <div className="mw-locked-field">
+                <Lock size={13} aria-hidden="true" />
+                <span>{selectedCandidate.currentOwner}</span>
+              </div>
+            ) : (
+              <StaffSelect
+                id="ed-owner"
+                ariaLabel="Abhi kiske paas"
+                value={draft.currentOwner}
+                onChange={(value) => setField('currentOwner', value)}
+              />
+            )}
           </Field>
           <Field label="Client company">
             <input
@@ -470,6 +490,7 @@ export function CandidateDrawer() {
           </div>
         </div>
       </form>
+      </fieldset>
 
       {/* Handover History Timeline (Append-only, newest first, color-coded by stage) */}
       <section className="mw-history-sec" aria-label="Handover history">

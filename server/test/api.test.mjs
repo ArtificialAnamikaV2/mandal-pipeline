@@ -189,6 +189,32 @@ describe('Mandal API + MySQL', { skip: !TEST_DB_HOST && 'TEST_DB_HOST set nahi h
     assert.equal(byId['sirf-browser'].stage, 'interview');
   });
 
+  it('staff dashboard: kaam ki history likhta hai aur staff domain par delete/settings band hain', async () => {
+    const { candidate } = await call('POST', '/api/candidates', { name: 'Staff Wala', currentOwner: 'Mukesh Mandal' });
+    const url = `/api/candidates/${candidate.id}`;
+    await call('PATCH', url, { patch: { docs: { aadhaar: true }, rate: '700' }, by: 'Mukesh Mandal' });
+    await call('PATCH', url, { patch: { rate: '700' }, by: 'Mukesh Mandal' });
+    const pass = { targetStage: 'visit', by: 'Mukesh Mandal', to: 'Hitesh', expectedStage: 'new', expectedOwner: 'mukesh mandal' };
+    assert.equal((await call('POST', `${url}/handover`, pass)).candidate.currentOwner, 'Hitesh');
+    assert.equal((await call('POST', `${url}/handover`, { ...pass, expectedStage: 'visit' })).code, 'owner_changed');
+    const mine = (await call('GET', '/api/activity?days=7')).activity.filter((a) => a.candidateId === candidate.id);
+    assert.deepEqual(mine.map((a) => [a.staff, a.action, a.detail]), [['Mukesh Mandal', 'edit', 'Aadhaar ho gaya · Rate: 700']]);
+
+    const asStaff = (method, pathname) =>
+      new Promise((resolve, reject) => {
+        const req = http.request(base + pathname, { method, headers: { Host: 'staff.example.com', 'Content-Type': 'application/json' } }, (res) => {
+          res.resume();
+          resolve(res.statusCode);
+        });
+        req.on('error', reject).end(method === 'GET' ? undefined : '{}');
+      });
+    assert.equal(await asStaff('GET', '/api/state'), 200);
+    assert.equal(await asStaff('PATCH', url), 400);
+    for (const blocked of [`${url}/delete`, '/api/setup/save', '/api/auth/password', '/api/import', '/api/settings/list', '/api/contacts']) {
+      assert.equal(await asStaff('POST', blocked), 403, blocked);
+    }
+  });
+
   it('doosri website se request aur galat input rok deta hai', async () => {
     const res = await fetch(`${base}/api/candidates`, { method: 'POST', body: '{"name":"x"}', headers: { 'Content-Type': 'text/plain' } });
     assert.equal(res.status, 415);

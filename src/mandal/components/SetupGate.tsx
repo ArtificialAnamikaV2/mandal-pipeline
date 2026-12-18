@@ -8,7 +8,13 @@ import { MysqlForm } from './MysqlForm';
 const RETRY_MS = 3000;
 
 /** Pehli baar: MySQL details, fir ek password. Uske baad seedha board khulta hai. */
-export function SetupGate({ children }: { children: (recheck: () => void) => ReactNode }) {
+export function SetupGate({
+  children,
+  staffMode = false,
+}: {
+  children: (recheck: () => void) => ReactNode;
+  staffMode?: boolean;
+}) {
   const [status, setStatus] = useState<ServerStatus | null>(null);
   const [offline, setOffline] = useState('');
   const [editDb, setEditDb] = useState(false);
@@ -26,18 +32,34 @@ export function SetupGate({ children }: { children: (recheck: () => void) => Rea
 
   useEffect(recheck, [recheck]);
 
-  const waiting = Boolean(offline) || status?.phase === 'db_error';
+  const open = status?.phase === 'ready' && status.hasPassword;
+  const waiting = Boolean(offline) || status?.phase === 'db_error' || (staffMode && !open);
   useEffect(() => {
     if (!waiting) return undefined;
     const id = window.setInterval(recheck, RETRY_MS);
     return () => window.clearInterval(id);
   }, [waiting, recheck]);
 
-  if (status?.phase === 'ready' && status.hasPassword) return <>{children(recheck)}</>;
+  if (open) return <>{children(recheck)}</>;
 
   if (!status) {
     return (
       <Screen title="Mandal Pipeline" sub={offline || 'Khul raha hai…'} icon={<Database size={26} />} />
+    );
+  }
+
+  // MySQL setup aur password sirf main pipeline se hote hain.
+  if (staffMode) {
+    return (
+      <Screen
+        title="Staff dashboard abhi taiyaar nahi"
+        sub={
+          status.phase === 'db_error'
+            ? 'Database se connection nahi hai. Apne aap dobara try ho raha hai.'
+            : 'Pehle office ke main pipeline me setup poora karo. Ye page apne aap khul jayega.'
+        }
+        icon={<AlertTriangle size={26} />}
+      />
     );
   }
 

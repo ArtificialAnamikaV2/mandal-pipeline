@@ -5,6 +5,7 @@ import {
   ArchiveRestore,
   ArrowRightLeft,
   KeyRound,
+  Lock,
   RotateCcw,
   ShieldAlert,
   Trash2,
@@ -44,6 +45,7 @@ export function PipelineModals() {
     softDeleteCandidate,
     restoreCandidate,
     unarchiveCandidate,
+    staffMode,
   } = useMandal();
 
   const tradeListId = useId();
@@ -122,8 +124,10 @@ export function PipelineModals() {
       hoFromRef.current = handoverCandidateObj.stage;
       setHoBusy(false);
       setHoStage(defaultTarget);
-      setHoBy(handoverCandidateObj.currentOwner || handoverCandidateObj.recruiter);
-      setHoTo(handoverCandidateObj.currentOwner || handoverCandidateObj.recruiter);
+      const owner = handoverCandidateObj.currentOwner || handoverCandidateObj.recruiter;
+      setHoBy(staffMode ? state.activeUser.name : owner);
+      // Staff ko har baar soch kar chunna hai ki card ab kiske paas jayega.
+      setHoTo(staffMode ? '' : owner);
       setHoClient(handoverCandidateObj.clientCompany || '');
       setHoContact(handoverCandidateObj.companyContact || '');
       setHoDate(
@@ -205,6 +209,7 @@ export function PipelineModals() {
     setHoError('');
     const res = await handoverCandidate(handoverCandidateObj.id, {
       expectedStage: hoFromRef.current,
+      ...(staffMode ? { expectedOwner: state.activeUser.name } : {}),
       targetStage: hoStage,
       by: hoBy,
       to: hoTo,
@@ -457,13 +462,20 @@ export function PipelineModals() {
               </div>
 
               <Field label="Kisne handover kiya (Zaroori)" asDiv>
-                <StaffSelect
-                  id="ho-by"
-                  ariaLabel="Kisne handover kiya"
-                  value={hoBy}
-                  onChange={setHoBy}
-                  required
-                />
+                {staffMode ? (
+                  <div className="mw-locked-field">
+                    <Lock size={13} aria-hidden="true" />
+                    <span>{hoBy}</span>
+                  </div>
+                ) : (
+                  <StaffSelect
+                    id="ho-by"
+                    ariaLabel="Kisne handover kiya"
+                    value={hoBy}
+                    onChange={setHoBy}
+                    required
+                  />
+                )}
               </Field>
 
               <Field label="Kisko handover kiya (Zaroori)" asDiv>

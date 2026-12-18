@@ -1,0 +1,247 @@
+.st-page {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 16px 16px 48px;
+}
+
+.st-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.st-top__logo {
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+}
+
+.st-top__title {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.st-top__title strong {
+  font-family: var(--serif);
+  font-size: 19px;
+}
+
+.st-top__me,
+.st-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 6px 12px 6px 6px;
+  border: 1px solid var(--hair);
+  border-radius: 12px;
+  background: var(--mat-key);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.st-top__me:hover,
+.st-name:hover {
+  border-color: var(--tone-green);
+}
+
+.st-top__me > span:last-child {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.st-top__me strong,
+.st-name strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.st-top__me small,
+.st-name small {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.st-names {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr));
+  gap: 10px;
+  max-height: 52vh;
+  margin: 14px 0;
+  overflow-y: auto;
+}
+
+.st-name {
+  padding: 9px;
+}
+
+.st-name strong {
+  flex: 1 1 auto;
+}
+
+.st-names__help {
+  margin-bottom: 0;
+}
+
+.st-kpis {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.st-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.st-filters > .sk-select {
+  width: auto;
+  min-width: 190px;
+}
+
+.st-section-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 20px 0 10px;
+  font-size: 15px;
+}
+
+.st-section-title span {
+  padding: 1px 8px;
+  border: 1px solid var(--hair);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.st-section-title.is-urgent {
+  color: var(--tone-red);
+}
+
+.st-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.st-card__name {
+  font-size: 17px;
+}
+
+.st-card__next {
+  margin: 0;
+  padding: 9px 11px;
+  border-radius: 8px;
+  background: var(--tone-green-soft);
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.st-card__icon-line,
+.st-card__from {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.st-card__checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.st-card__from {
+  color: var(--ink-2);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.st-card__from svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.st-card__from em {
+  display: block;
+  color: var(--ink);
+}
+
+.st-card__btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.st-card__handover {
+  margin-left: auto;
+}
+
+.st-events {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.st-events li {
+  display: flex;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--hair);
+}
+
+.st-events li:last-child {
+  border-bottom: 0;
+}
+
+.st-events time {
+  flex: 0 0 66px;
+  padding-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.st-events__main {
+  min-width: 0;
+}
+
+.mw-plain-fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+@media (max-width: 560px) {
+  .st-page {
+    padding: 12px 12px 40px;
+  }
+
+  .st-kpis {
+    gap: 8px;
+  }
+
+  .st-top__me {
+    max-width: 48vw;
+  }
+
+  /* Phone par 44px ke button: ungli se aaram se dabein. */
+  .st-card__btns .sk-btn {
+    min-height: 44px;
+  }
+}

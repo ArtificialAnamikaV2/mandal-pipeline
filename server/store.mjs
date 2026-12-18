@@ -8,6 +8,7 @@ import {
   applyPatch,
   buildApiCandidate,
   cleanName,
+  describeEdit,
   isValidId,
   normalizeCandidate,
   phoneKey,
@@ -174,12 +175,23 @@ export async function createStore(pool) {
     });
   }
 
-  function changeCandidate(id, mutate) {
+  /** `log(before, after)` -> { staff, action, detail }: badlaav aur uski history ek hi transaction me. */
+  function changeCandidate(id, mutate, log) {
     return withTransaction(pool, async (conn) => {
       const current = isValidId(id) ? await lockRow(conn, id) : null;
       if (!current) throw new ApiError(404, 'not_found', 'Ye candidate database me nahi mila.');
       const next = mutate(current);
-      return next === current ? current : updateRow(conn, next, current.rev + 1);
+      if (next === current) return current;
+      const saved = await updateRow(conn, next, current.rev + 1);
+      const entry = log?.(current, saved);
+      if (entry) {
+        await conn.query(
+          `INSERT INTO mandal_activity (at_ms, staff, action, candidate_id, candidate_name, detail)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+          [Date.now(), cleanName(entry.staff) || 'Pata nahi', entry.action, saved.id, saved.name, entry.detail ?? ''],
+        );
+      }
+      return saved;
     });
   }
 
@@ -274,7 +286,14 @@ export async function createStore(pool) {
     },
 
     patchCandidate: (id, patch, by) =>
-      changeCandidate(id, (c) => applyPatch(requireActive(c), patch, by)),
+      changeCandidate(
+        id,
+        (c) => applyPatch(requireActive(c), patch, by),
+        (before, after) => {
+          const detail = describeEdit(before, after);
+          return detail ? { staff: by, action: 'edit', detail } : null;
+        },
+      ),
 
     handover: (id, input) =>
       changeCandidate(id, (c) => applyHandover(requireActive(c), input, todayInOffice())),
@@ -288,29 +307,47 @@ export async function createStore(pool) {
         }
         const now = new Date().toISOString();
         return { ...c, archived: true, archivedAt: now, archivedBy: cleanName(by) || DEFAULT_OWNER, updatedAt: now };
-      }),
+      }, () => ({ staff: by, action: 'archive' })),
 
-    unarchive: (id) =>
+    unarchive: (id, by) =>
       changeCandidate(id, (c) => {
         requireActive(c);
         if (!c.archived) return c;
         const { archivedAt: _at, archivedBy: _by, ...rest } = c;
         return { ...rest, archived: false, updatedAt: new Date().toISOString() };
-      }),
+      }, () => ({ staff: by, action: 'unarchive' })),
 
     softDelete: (id, by) =>
       changeCandidate(id, (c) => {
         if (c.deleted) return c;
         const now = new Date().toISOString();
         return { ...c, deleted: true, deletedAt: now, deletedBy: cleanName(by) || DEFAULT_OWNER, updatedAt: now };
-      }),
+      }, () => ({ staff: by, action: 'delete' })),
 
-    restore: (id) =>
+    restore: (id, by) =>
       changeCandidate(id, (c) => {
         if (!c.deleted) return c;
         const { deletedAt: _at, deletedBy: _by, ...rest } = c;
         return { ...rest, deleted: false, updatedAt: new Date().toISOString() };
-      }),
+      }, () => ({ staff: by, action: 'restore' })),
+
+    /** Pichhle `days` din ke kaam, naye pehle. */
+    async getActivity(days) {
+      const span = Math.max(1, Math.min(366, Number(days) || 30));
+      const [rows] = await pool.query(
+        'SELECT * FROM mandal_activity WHERE at_ms >= ? ORDER BY at_ms DESC, id DESC LIMIT 5000',
+        [Date.now() - span * 86_400_000],
+      );
+      return rows.map((r) => ({
+        id: String(r.id),
+        at: new Date(Number(r.at_ms)).toISOString(),
+        staff: r.staff,
+        action: r.action,
+        candidateId: r.candidate_id,
+        candidateName: r.candidate_name,
+        detail: r.detail ?? '',
+      }));
+    },
 
     addStaff(rawName) {
       const name = cleanName(rawName);

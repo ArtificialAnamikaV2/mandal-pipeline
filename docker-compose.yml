@@ -20,7 +20,7 @@ services:
     labels:
       - "traefik.enable=true"
       - "traefik.docker.network=proxy"
-      - "traefik.http.routers.mandal-pipeline.rule=Host(`pipeline.artificialanant.cloud`)"
+      - "traefik.http.routers.mandal-pipeline.rule=Host(`pipeline.artificialanant.cloud`) || Host(`staff.artificialanant.cloud`)"
       - "traefik.http.routers.mandal-pipeline.entrypoints=websecure"
       - "traefik.http.routers.mandal-pipeline.tls=true"
       - "traefik.http.routers.mandal-pipeline.tls.certresolver=letsencrypt"

@@ -11,6 +11,14 @@ const RETRY_MS = 5000;
 const BODY_LIMIT = 1_000_000;
 const IMPORT_LIMIT = 30_000_000;
 
+/** staff.<domain> par sirf staff ka kaam chalta hai: delete, settings, import aur setup wahan se band. */
+const isStaffHost = (req) => /^staff\./i.test(req.headers.host ?? '');
+const STAFF_ROUTES = [
+  /^GET \/api\/(status|state|activity)$/,
+  /^PATCH \/api\/candidates\/[^/]+$/,
+  /^POST \/api\/candidates\/[^/]+\/handover$/,
+];
+
 function readBody(req, limit) {
   return new Promise((resolve, reject) => {
     const chunks = [];
@@ -228,6 +236,11 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.resolve('data
       return sendSettings({ settings });
     },
 
+    'GET /api/activity': async (req) => {
+      const days = new URL(req.url, 'http://localhost').searchParams.get('days');
+      return { activity: await requireStore().getActivity(days) };
+    },
+
     'GET /api/state': () => requireStore().getState(),
 
     'POST /api/candidates': async (_req, body) => sendCandidate(await requireStore().addCandidate(body)),
@@ -279,9 +292,9 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.resolve('data
       case 'archive':
         return sendCandidate(await db.archive(id, body.by));
       case 'unarchive':
-        return sendCandidate(await db.unarchive(id));
+        return sendCandidate(await db.unarchive(id, body.by));
       case 'restore':
-        return sendCandidate(await db.restore(id));
+        return sendCandidate(await db.restore(id, body.by));
       case 'delete': {
         const record = await db.getAuth();
         if (!record) throw new ApiError(409, 'no_password', 'Pehle delete password set karo.');
@@ -308,6 +321,9 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.resolve('data
   }
 
   async function dispatch(req, pathname) {
+    if (isStaffHost(req) && !STAFF_ROUTES.some((r) => r.test(`${req.method} ${pathname}`))) {
+      throw new ApiError(403, 'staff_only', 'Ye kaam staff dashboard se nahi hota. Main pipeline kholo.');
+    }
     const isWebhook = pathname === '/api/contacts' || pathname === '/api/new-contact';
     if (isWebhook && req.method === 'GET') {
       return [200, { contacts: (await requireStore().getState()).candidates }];

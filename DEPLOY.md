@@ -54,7 +54,28 @@ Login nahi hai, isliye jiske paas link hai wo candidates ke naam aur phone dekh 
 Purana version edit/delete sirf browser me rakhta tha. Jis browser me purana data hai usme naya version
 kholte hi ek patti aayegi: **Database me bhejo** dabao. Ye usi domain par dikhegi jahan purana app chalta tha.
 
-## 3. Roz ka kaam
+## 3. Staff dashboard: staff.artificialanant.cloud
+
+Alag app ya database nahi hai: wahi container dono domain chalata hai.
+
+1. **DNS:** `artificialanant.cloud` me naya `A` record: naam `staff`, value = VPS ka IP (wahi jo `pipeline` ka hai).
+2. **Code update:** nayi files VPS ke **usi purane folder** me daalo. Doosre folder se chalane par MySQL setup
+   dobara poochega. VPS ki `.env` file ko mat badlo.
+3. `docker-compose.yml` me khud kuchh badla ho to apni file rakho aur sirf ye line badlo:
+   ```yaml
+   - "traefik.http.routers.mandal-pipeline.rule=Host(`pipeline.artificialanant.cloud`) || Host(`staff.artificialanant.cloud`)"
+   ```
+4. `docker compose up -d --build`
+
+Computer par test: `http://localhost:3000/staff`
+
+- Staff pehli baar apna naam chunta hai. Naam main pipeline ki Settings > Staff Name List se aate hain.
+- `staff.` domain par delete, settings, import aur MySQL setup server se hi band hain.
+- Office IP wali 2 line chalu karoge to staff domain bhi sirf office se khulega.
+- Edit, document, follow-up aur archive ki history is version ke lagne ke baad se banti hai. Handover ki purani
+  history pehle se card me hai, wo bhi dikhegi.
+
+## 4. Roz ka kaam
 
 - Backup: Dhyan & Reports > **Backup Export**. Wapas laana: **Restore JSON** (koi record mitata nahi).
 - Password bhool gaye:
@@ -62,7 +83,7 @@ kholte hi ek patti aayegi: **Database me bhejo** dabao. Ye usi domain par dikheg
   - VPS: `docker compose exec mandal-pipeline node server/reset-password.mjs NayaPassword`
 - Health check: `curl https://pipeline.artificialanant.cloud/health`
 
-## 4. Bahar se contact bhejna (API)
+## 5. Bahar se contact bhejna (API)
 
 ```bash
 curl -X POST "https://pipeline.artificialanant.cloud/api/contacts" \
@@ -72,7 +93,7 @@ curl -X POST "https://pipeline.artificialanant.cloud/api/contacts" \
 
 Naya contact: status `201`. Wahi number pehle se ho: status `200`, `"duplicate": true`, aur card ka stage waisa hi rehta hai.
 
-## 5. Developer ke liye
+## 6. Developer ke liye
 
 ```bash
 npm run dev            # live reload ke saath

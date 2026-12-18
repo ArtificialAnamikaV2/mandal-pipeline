@@ -144,6 +144,12 @@ export interface MandalState {
   activeUser: ActiveUserProfile;
 }
 
+/** Server par save karte waqt jaanch: is beech card kisi aur ne badla to nahi. */
+export interface HandoverCheck {
+  expectedStage: StageId;
+  expectedOwner?: string;
+}
+
 export type ActionResult = { ok: true } | { ok: false; error: string; code: string };
 
 export type CandidatePatch = Partial<

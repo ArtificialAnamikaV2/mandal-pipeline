@@ -23,6 +23,7 @@ import type {
   Candidate,
   CandidatePatch,
   ContactRegisterRow,
+  HandoverCheck,
   HandoverInput,
   MandalSettings,
   MandalState,
@@ -64,6 +65,8 @@ export interface ImportResult {
 }
 
 interface MandalContextValue {
+  /** staff.<domain>: sirf apne card, delete/settings nahi. */
+  staffMode: boolean;
   state: MandalState;
   loaded: boolean;
   loadError: string;
@@ -111,7 +114,7 @@ interface MandalContextValue {
   updateCandidate: (id: string, patch: CandidatePatch) => Promise<ActionResult>;
   handoverCandidate: (
     id: string,
-    input: HandoverInput & { expectedStage: StageId },
+    input: HandoverInput & HandoverCheck,
   ) => Promise<ActionResult>;
   setOrChangePassword: (args: {
     oldPassword?: string;
@@ -154,10 +157,12 @@ function profileFor(name: string) {
 export function MandalProvider({
   children,
   onServerLost,
+  staffMode = false,
 }: {
   children: ReactNode;
   /** Database badla ya setup hata: setup/connection screen ko dobara check karna hai. */
   onServerLost: () => void;
+  staffMode?: boolean;
 }) {
   const [state, setState] = useState<MandalState>(initialState);
   const [loaded, setLoaded] = useState(false);
@@ -492,7 +497,7 @@ export function MandalProvider({
   );
 
   const handoverCandidate = useCallback(
-    (id: string, input: HandoverInput & { expectedStage: StageId }) =>
+    (id: string, input: HandoverInput & HandoverCheck) =>
       save(async () => {
         const saved = await postCandidate('POST', cardPath(id, 'handover'), input);
         pushToast('Handover save hua', `Abhi kiske paas: ${saved.currentOwner}`, 'green');
@@ -513,10 +518,10 @@ export function MandalProvider({
   const restoreCandidate = useCallback(
     (id: string) =>
       save(async () => {
-        const saved = await postCandidate('POST', cardPath(id, 'restore'), {});
+        const saved = await postCandidate('POST', cardPath(id, 'restore'), { by: byName });
         pushToast('Candidate restore ho gaya', `${saved.name} wapas aa gaya.`, 'green');
       }),
-    [postCandidate, pushToast, save],
+    [byName, postCandidate, pushToast, save],
   );
 
   const archiveCandidate = useCallback(
@@ -532,10 +537,10 @@ export function MandalProvider({
   const unarchiveCandidate = useCallback(
     (id: string) =>
       save(async () => {
-        const saved = await postCandidate('POST', cardPath(id, 'unarchive'), {});
+        const saved = await postCandidate('POST', cardPath(id, 'unarchive'), { by: byName });
         pushToast('Board par wapas aa gaya', saved.name, 'green');
       }),
-    [postCandidate, pushToast, save],
+    [byName, postCandidate, pushToast, save],
   );
 
   const addStaffName = useCallback(
@@ -677,6 +682,7 @@ export function MandalProvider({
   }, []);
 
   const value: MandalContextValue = {
+    staffMode,
     state,
     loaded,
     loadError,

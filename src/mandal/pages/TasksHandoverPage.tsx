@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, ArrowRightLeft, Phone } from 'lucide-react';
+import { AlertTriangle, ArrowRightLeft, ExternalLink, Phone } from 'lucide-react';
 import { EmptyState, PageHeader, PaperCard, StatusTag, TactileButton } from '../../kit';
 import { useMandal } from '../store/MandalContext';
 import { STAGE_MAP, buildTelUrl, computeCandidateAlerts, formatShortDateTime } from '../utils';
@@ -27,6 +27,9 @@ export function TasksHandoverPage() {
         subtitle="Kis staff ke paas kaunsa candidate pending hai. Joined aur Rejected yahan nahi aate"
         actions={
           <div className="mw-header-actions">
+            <a href="/staff" target="_blank" rel="noopener noreferrer" className="sk-btn sk-btn--sm sk-btn--ghost">
+              <ExternalLink size={13} /> Staff dashboard
+            </a>
             <TactileButton size="sm" variant="ghost" onClick={() => setStaff(state.activeUser.name)}>
               Mere tasks
             </TactileButton>

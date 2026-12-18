@@ -108,6 +108,19 @@ async function migrate(pool) {
       settings_json JSON
     ) ${TABLE_OPTS}`);
 
+  // Handover card ki apni history me hota hai; yahan baaki kaam: edit, documents, follow-up, archive, delete.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS mandal_activity (
+      id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      at_ms BIGINT NOT NULL,
+      staff VARCHAR(128) NOT NULL,
+      action VARCHAR(32) NOT NULL,
+      candidate_id VARCHAR(64) NOT NULL,
+      candidate_name VARCHAR(255) NOT NULL,
+      detail TEXT,
+      KEY idx_activity_at (at_ms)
+    ) ${TABLE_OPTS}`);
+
   for (const table of ['mandal_contacts', 'mandal_settings']) {
     const [[info]] = await pool.query(
       `SELECT TABLE_COLLATION AS c FROM information_schema.TABLES

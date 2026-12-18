@@ -20,7 +20,7 @@ export function StaffSelect({
   ariaLabel,
   required,
 }: StaffSelectProps) {
-  const { allStaffNames, addStaffName } = useMandal();
+  const { allStaffNames, addStaffName, staffMode } = useMandal();
   const [adding, setAdding] = useState(false);
   const [draftName, setDraftName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -110,9 +110,9 @@ export function StaffSelect({
             {name}
           </option>
         ))}
-        <option value={ADD_NEW_SENTINEL}>+ Naya naam add karo</option>
+        {!staffMode && <option value={ADD_NEW_SENTINEL}>+ Naya naam add karo</option>}
       </select>
-      <button
+      {!staffMode && <button
         type="button"
         className="mw-staff-inline-btn"
         title="Naya staff naam add karo"
@@ -120,7 +120,7 @@ export function StaffSelect({
         onClick={() => setAdding(true)}
       >
         <Plus size={14} />
-      </button>
+      </button>}
     </div>
   );
 }
