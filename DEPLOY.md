@@ -69,9 +69,15 @@ Alag app ya database nahi hai: wahi container dono domain chalata hai.
 
 Computer par test: `http://localhost:3000/staff`
 
-- Staff pehli baar apna naam chunta hai. Naam main pipeline ki Settings > Staff Name List se aate hain.
+- **PIN:** main pipeline > Settings > **Staff Dashboard PIN** me har staff ka 4 se 6 number ka PIN banao aur use batao.
+  Bina PIN ke us staff ka dashboard nahi khulta. Update lagate hi pehle sabke PIN banao.
+- Staff apna naam chun kar PIN daalta hai. Us phone par 30 din tak dobara nahi poochta.
+- PIN bhool gaya ya staff chhod gaya: wahin se PIN badlo ya hatao. Uski khuli screen turant logout ho jati hai.
+- 5 baar galat PIN par us naam ka lock: 1 minute, phir 5, 15 aur 60 minute.
+- PIN sirf staff dashboard ke liye hai. Main pipeline (`pipeline.`) par koi login nahi hai, uska link staff ko mat do
+  ya use office ke IP tak rakho.
 - `staff.` domain par delete, settings, import aur MySQL setup server se hi band hain.
-- Office IP wali 2 line chalu karoge to staff domain bhi sirf office se khulega.
+- Office IP wali 2 line dono domain par lagti hain, yaani staff domain bhi sirf office se khulega.
 - Edit, document, follow-up aur archive ki history is version ke lagne ke baad se banti hai. Handover ki purani
   history pehle se card me hai, wo bhi dikhegi.
 

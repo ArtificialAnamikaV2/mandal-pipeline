@@ -161,7 +161,12 @@ export async function createStore(pool) {
   }
 
   async function publicSettings(conn, main) {
-    return { ...main, hasPassword: Boolean(await readSetting(conn, 'auth')) };
+    const pins = (await readSetting(conn, 'staff_pins'))?.pins ?? {};
+    return {
+      ...main,
+      hasPassword: Boolean(await readSetting(conn, 'auth')),
+      pinStaff: main.staff.filter((s) => pins[s.id]).map((s) => s.name),
+    };
   }
 
   function changeSettings(mutate) {
@@ -229,7 +234,7 @@ export async function createStore(pool) {
         await writeSetting(conn, 'auth', record);
         const next = { ...main, rev: main.rev + 1 };
         await writeSetting(conn, 'main', next);
-        return { record, settings: { ...next, hasPassword: true } };
+        return { record, settings: await publicSettings(conn, next) };
       });
     },
 
@@ -285,10 +290,44 @@ export async function createStore(pool) {
       });
     },
 
-    patchCandidate: (id, patch, by) =>
+    /** `pin` khaali ho to PIN hat jata hai. Naya PIN purane saare login khatam kar deta hai. */
+    setStaffPin(rawName, pin) {
+      const name = cleanName(rawName);
+      if (!name) throw new ApiError(400, 'name_required', 'Staff ka naam likho.');
+      return withTransaction(pool, async (conn) => {
+        const main = await readSetting(conn, 'main', true);
+        const staff = mergeNames(main.staff, [name]);
+        const member = staff.find((s) => sameText(s.name, name));
+        const saved = (await readSetting(conn, 'staff_pins', true)) ?? {
+          secret: crypto.randomBytes(32).toString('hex'),
+          pins: {},
+        };
+        if (pin) saved.pins[member.id] = { ...(await hashPassword(pin)), id: crypto.randomUUID() };
+        else delete saved.pins[member.id];
+        await writeSetting(conn, 'staff_pins', saved);
+        const next = { ...main, staff, rev: main.rev + 1 };
+        await writeSetting(conn, 'main', next);
+        return { settings: await publicSettings(conn, next) };
+      });
+    },
+
+    /** Login ke liye: staff list, unke PIN record aur cookie ka secret. Bahar kabhi nahi bhejna. */
+    async getStaffAuth() {
+      const main = await readSetting(pool, 'main');
+      const saved = (await readSetting(pool, 'staff_pins')) ?? { secret: '', pins: {} };
+      return { secret: saved.secret, staff: main.staff.map((s) => ({ ...s, pin: saved.pins[s.id] ?? null })) };
+    },
+
+    patchCandidate: (id, patch, by, onlyOwner) =>
       changeCandidate(
         id,
-        (c) => applyPatch(requireActive(c), patch, by),
+        (c) => {
+          requireActive(c);
+          if (onlyOwner && !sameText(c.currentOwner, onlyOwner)) {
+            throw new ApiError(409, 'owner_changed', `Ye card ab ${c.currentOwner} ke paas hai. Aap ise badal nahi sakte.`);
+          }
+          return applyPatch(c, patch, by);
+        },
         (before, after) => {
           const detail = describeEdit(before, after);
           return detail ? { staff: by, action: 'edit', detail } : null;

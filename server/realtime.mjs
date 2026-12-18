@@ -52,15 +52,36 @@ export function createRealtime() {
 
   return {
     broadcast,
-    attach(server) {
+    disconnect(matches) {
+      for (const client of wss.clients) if (matches(client)) client.close(4001, 'login');
+    },
+    /** `authorize(req)` -> { allowed, staff }: staff domain par bina PIN live data nahi milta. */
+    attach(server, authorize) {
       server.on('upgrade', (req, socket, head) => {
         // Vite ka apna websocket bhi isi server par hota hai, use nahi chhedte.
         if ((req.url || '').split('?')[0] !== '/ws') return;
+        const drop = () => socket.destroy();
+        const refuse = (status) => socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`);
+        socket.on('error', drop);
         if (!sameOrigin(req)) {
-          socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+          refuse('403 Forbidden');
           return;
         }
-        wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
+        authorize(req).then(
+          ({ allowed, staff }) => {
+            if (socket.destroyed) return;
+            if (!allowed) {
+              refuse('401 Unauthorized');
+              return;
+            }
+            socket.off('error', drop);
+            wss.handleUpgrade(req, socket, head, (ws) => {
+              ws.staff = staff;
+              wss.emit('connection', ws, req);
+            });
+          },
+          () => refuse('503 Service Unavailable'),
+        );
       });
     },
     close() {

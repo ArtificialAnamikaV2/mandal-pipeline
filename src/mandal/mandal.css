@@ -1286,3 +1286,35 @@
   color: var(--ink-2);
   overflow-wrap: anywhere;
 }
+
+.mw-pin-list {
+  max-height: 380px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.mw-pin-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-height: 50px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--hair);
+}
+
+.mw-pin-list li:last-child {
+  border-bottom: 0;
+}
+
+.mw-pin-list__form {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.mw-pin-list__form .sk-input {
+  width: 120px;
+}

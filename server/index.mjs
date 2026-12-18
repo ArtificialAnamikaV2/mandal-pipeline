@@ -67,7 +67,9 @@ function serveStatic(req, res) {
     .pipe(res);
 }
 
+let stopping = false;
 const server = http.createServer((req, res) => {
+  if (stopping) res.setHeader('Connection', 'close');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   res.setHeader('Referrer-Policy', 'same-origin');
@@ -91,14 +93,14 @@ server.listen(PORT, '0.0.0.0', () => {
   app.start();
 });
 
-let stopping = false;
 async function shutdown() {
   if (stopping) return;
   stopping = true;
   setTimeout(() => process.exit(0), 5000).unref();
-  await app.close();
+  // Pehle naye connection band, taaki restart ke dauran browser seedha naye server se jude.
   server.close(() => process.exit(0));
   server.closeIdleConnections();
+  await app.close();
 }
 process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);

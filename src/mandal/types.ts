@@ -131,6 +131,8 @@ export interface MandalSettings {
   rev: number;
   hasPassword: boolean;
   staff: StaffMember[];
+  /** Jinka staff dashboard PIN bana hua hai. */
+  pinStaff: string[];
   customClients: string[];
   customTrades: string[];
   customReasons: string[];

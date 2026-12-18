@@ -16,7 +16,7 @@ const DB2 = `${DB}_b`;
 const config = { host: TEST_DB_HOST, port: TEST_DB_PORT, user: TEST_DB_USER, password: TEST_DB_PASSWORD, database: DB };
 
 describe('Mandal API + MySQL', { skip: !TEST_DB_HOST && 'TEST_DB_HOST set nahi hai' }, () => {
-  let app, server, base, dataDir, root, token;
+  let app, server, base, dataDir, root, token, keep;
 
   const call = async (method, url, body, headers = {}) => {
     const res = await fetch(base + url, {
@@ -200,19 +200,88 @@ describe('Mandal API + MySQL', { skip: !TEST_DB_HOST && 'TEST_DB_HOST set nahi h
     const mine = (await call('GET', '/api/activity?days=7')).activity.filter((a) => a.candidateId === candidate.id);
     assert.deepEqual(mine.map((a) => [a.staff, a.action, a.detail]), [['Mukesh Mandal', 'edit', 'Aadhaar ho gaya · Rate: 700']]);
 
-    const asStaff = (method, pathname) =>
-      new Promise((resolve, reject) => {
-        const req = http.request(base + pathname, { method, headers: { Host: 'staff.example.com', 'Content-Type': 'application/json' } }, (res) => {
-          res.resume();
-          resolve(res.statusCode);
-        });
-        req.on('error', reject).end(method === 'GET' ? undefined : '{}');
-      });
-    assert.equal(await asStaff('GET', '/api/state'), 200);
-    assert.equal(await asStaff('PATCH', url), 400);
-    for (const blocked of [`${url}/delete`, '/api/setup/save', '/api/auth/password', '/api/import', '/api/settings/list', '/api/contacts']) {
-      assert.equal(await asStaff('POST', blocked), 403, blocked);
+    const anon = staffClient();
+    assert.equal((await anon('GET', '/api/state')).code, 'staff_login');
+    assert.equal((await anon('PATCH', url)).code, 'staff_login');
+    for (const blocked of [`${url}/delete`, '/api/setup/save', '/api/auth/password', '/api/import', '/api/settings/list', '/api/staff/pin', '/api/contacts']) {
+      assert.equal((await anon('POST', blocked)).status, 403, blocked);
     }
+  });
+
+  // staff.<domain> se aane wala browser, apni cookie ke saath.
+  function staffClient() {
+    const client = (method, pathname, body) =>
+      new Promise((resolve, reject) => {
+        const headers = { Host: 'staff.example.com', 'Content-Type': 'application/json', Cookie: client.cookie };
+        const req = http.request(base + pathname, { method, headers }, async (res) => {
+          if (res.headers['set-cookie']) client.cookie = res.headers['set-cookie'][0].split(';')[0];
+          let text = '';
+          for await (const chunk of res) text += chunk;
+          resolve({ status: res.statusCode, setCookie: res.headers['set-cookie']?.[0], ...JSON.parse(text) });
+        });
+        req.on('error', reject).end(method === 'GET' ? undefined : JSON.stringify(body ?? {}));
+      });
+    client.cookie = '';
+    client.ws = () =>
+      new Promise((resolve) => {
+        const ws = new WebSocket(`${base.replace('http', 'ws')}/ws`, { headers: { Host: 'staff.example.com', Cookie: client.cookie } });
+        ws.on('open', () => resolve(ws)).on('unexpected-response', (_q, r) => resolve(r.statusCode)).on('error', () => {});
+      });
+    return client;
+  }
+
+  it('staff PIN: login, apne hi naam se kaam, sirf apne card, PIN badalte hi logout', async () => {
+    const pinFor = (name, pin) => call('POST', '/api/staff/pin', { name, pin }, secure());
+    assert.equal((await call('POST', '/api/staff/pin', { name: 'Mukesh Mandal', pin: '4321' })).code, 'locked');
+    assert.equal((await pinFor('Mukesh Mandal', '12')).code, 'bad_pin');
+    assert.ok((await pinFor('Mukesh Mandal', '4321')).settings.pinStaff.includes('Mukesh Mandal'));
+    await pinFor('Hitesh', '8765');
+
+    const mukesh = staffClient();
+    const hitesh = staffClient();
+    assert.equal(await mukesh.ws(), 401);
+    const listed = (await mukesh('GET', '/api/staff/names')).names;
+    assert.deepEqual(listed.find((n) => n.name === 'Mukesh Mandal'), { name: 'Mukesh Mandal', hasPin: true });
+    assert.equal((await mukesh('POST', '/api/staff/login', { name: 'Staff 1', pin: '1111' })).code, 'no_pin');
+    assert.equal((await mukesh('POST', '/api/staff/login', { name: 'Mukesh Mandal', pin: '8765' })).code, 'wrong_pin');
+    const login = await mukesh('POST', '/api/staff/login', { name: 'Mukesh Mandal', pin: '4321' });
+    assert.match(login.setCookie, /HttpOnly; SameSite=Strict/);
+    await hitesh('POST', '/api/staff/login', { name: 'Hitesh', pin: '8765' });
+    assert.equal((await mukesh('GET', '/api/staff/me')).name, 'Mukesh Mandal');
+    const state = JSON.stringify(await mukesh('GET', '/api/state'));
+    for (const secret of ['scrypt', 'secret', '"salt"']) assert.equal(state.includes(secret), false, secret);
+
+    // Doosre ka naam bhejne par bhi kaam login wale ke naam se likha jata hai.
+    const { candidate } = await call('POST', '/api/candidates', { name: 'PIN Wala', currentOwner: 'Mukesh Mandal' });
+    const url = `/api/candidates/${candidate.id}`;
+    assert.equal((await hitesh('PATCH', url, { patch: { rate: '1' } })).code, 'owner_changed');
+    assert.equal((await hitesh('POST', `${url}/handover`, { targetStage: 'visit', by: 'Mukesh Mandal', to: 'Hitesh', expectedOwner: 'Mukesh Mandal' })).code, 'owner_changed');
+    assert.equal((await mukesh('PATCH', url, { patch: { rate: '9', currentOwner: 'Hitesh' }, by: 'Hitesh' })).candidate.currentOwner, 'Mukesh Mandal');
+    const passed = await mukesh('POST', `${url}/handover`, { targetStage: 'visit', by: 'Neeraj', to: 'Hitesh' });
+    assert.deepEqual([passed.candidate.history[0].by, passed.candidate.currentOwner], ['Mukesh Mandal', 'Hitesh']);
+    const log = (await hitesh('GET', '/api/activity')).activity.find((a) => a.candidateId === candidate.id);
+    assert.equal(log.staff, 'Mukesh Mandal');
+
+    // Cookie badalne se doosra staff nahi ban sakte.
+    const forged = staffClient();
+    forged.cookie = mukesh.cookie.replace(/\.(.)/, (_m, c) => `.${c === 'a' ? 'b' : 'a'}`);
+    assert.equal((await forged('GET', '/api/state')).code, 'staff_login');
+
+    const ws = await mukesh.ws();
+    const closed = new Promise((r) => ws.on('close', r));
+    await pinFor('Mukesh Mandal', '999999');
+    assert.equal(await closed, 4001);
+    assert.equal((await mukesh('GET', '/api/state')).code, 'staff_login');
+    assert.equal((await hitesh('GET', '/api/state')).status, 200);
+    await hitesh('POST', '/api/staff/logout');
+    assert.equal((await hitesh('GET', '/api/state')).code, 'staff_login');
+
+    await mukesh('POST', '/api/staff/login', { name: 'Mukesh Mandal', pin: '999999' });
+    const guesses = [];
+    for (let i = 0; i < 6; i += 1) guesses.push((await staffClient()('POST', '/api/staff/login', { name: 'Mukesh Mandal', pin: '0000' })).status);
+    assert.deepEqual(guesses, [403, 403, 403, 403, 403, 429]);
+    assert.equal((await mukesh('GET', '/api/state')).status, 200);
+    keep = mukesh;
   });
 
   it('doosri website se request aur galat input rok deta hai', async () => {
@@ -232,6 +301,7 @@ describe('Mandal API + MySQL', { skip: !TEST_DB_HOST && 'TEST_DB_HOST set nahi h
     const status = await call('GET', '/api/status');
     assert.deepEqual([status.phase, status.hasPassword], ['ready', true]);
     assert.equal((await call('GET', '/api/state')).candidates.length, count);
+    assert.equal((await keep('GET', '/api/staff/me')).name, 'Mukesh Mandal');
     const moved = await call('POST', '/api/setup/save', { config: { ...config, database: DB2 }, password: 'sahi-1234' });
     assert.equal(moved.hasPassword, true);
     assert.equal((await call('GET', '/api/state')).candidates.length, 0);

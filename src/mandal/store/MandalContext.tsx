@@ -44,6 +44,8 @@ const ACTIVE_USER_KEY = 'mandal_active_user';
 /** Purana version saara data sirf yahan rakhta tha. */
 export const LEGACY_KEY = 'mandal_workforce_pipeline_v1';
 const OFFLINE_POLL_MS = 10_000;
+/** Server juda hai par data nahi aaya (jaise restart ke waqt): jaldi dobara try. */
+const RETRY_MS = 2_000;
 
 export type ListName = 'clients' | 'trades' | 'reasons';
 
@@ -96,6 +98,8 @@ interface MandalContextValue {
   removeListItem: (list: ListName, name: string) => Promise<ActionResult>;
   addStaffName: (rawName: string) => Promise<string | null>;
   removeStaffMember: (name: string) => Promise<ActionResult>;
+  /** null = PIN hatao. */
+  setStaffPin: (name: string, pin: string | null) => Promise<ActionResult>;
   view: MandalViewId;
   setView: (v: MandalViewId) => void;
   selectedCandidateId: string | null;
@@ -256,7 +260,7 @@ export function MandalProvider({
   // Live connection na ho (jaise proxy websocket roke) to bhi data aata rahe.
   useEffect(() => {
     if (syncStatus === 'live' && !loadError) return undefined;
-    const id = window.setInterval(() => void loadFromServer(), OFFLINE_POLL_MS);
+    const id = window.setInterval(() => void loadFromServer(), syncStatus === 'live' ? RETRY_MS : OFFLINE_POLL_MS);
     return () => window.clearInterval(id);
   }, [syncStatus, loadError, loadFromServer]);
 
@@ -566,6 +570,15 @@ export function MandalProvider({
     [postSettings, pushToast, save],
   );
 
+  const setStaffPin = useCallback(
+    (name: string, pin: string | null) =>
+      save(async () => {
+        await postSettings('/api/staff/pin', { name, pin });
+        pushToast(pin ? 'PIN save ho gaya' : 'PIN hat gaya', name, 'green');
+      }),
+    [postSettings, pushToast, save],
+  );
+
   const addListItem = useCallback(
     async (list: ListName, raw: string): Promise<boolean> => {
       const clean = raw.trim().replace(/\s+/g, ' ').slice(0, 120);
@@ -712,6 +725,7 @@ export function MandalProvider({
     removeListItem,
     addStaffName,
     removeStaffMember,
+    setStaffPin,
     view,
     setView,
     selectedCandidateId,

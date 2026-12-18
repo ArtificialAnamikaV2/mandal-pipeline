@@ -19,6 +19,7 @@ import '../../crm/styles/pages-a.css';
 import '../mandal.css';
 import './staff.css';
 import mandalLogo from '../assets/mandal-logo.png';
+import { ApiFailure, SIGNED_OUT_EVENT, api, failureText } from '../api';
 import { CandidateDrawer } from '../components/CandidateDrawer';
 import { PipelineModals } from '../components/PipelineModals';
 import { SetupGate } from '../components/SetupGate';
@@ -27,40 +28,14 @@ import type { Candidate } from '../types';
 import { localDateOf } from '../utils';
 import { StaffCard } from './StaffCard';
 import { StaffHistory } from './StaffHistory';
+import { StaffLogin } from './StaffLogin';
 import { buildStaffEvents, sameName, sectionsFor } from './staffData';
 
-const ME_KEY = 'mandal_staff_me';
-
-function readMe(): string {
-  try {
-    return window.localStorage.getItem(ME_KEY)?.trim() ?? '';
-  } catch {
-    return '';
-  }
-}
-
-function StaffWorkspace() {
+function StaffWorkspace({ me, onLogout }: { me: string; onLogout: () => void }) {
   const { loaded, loadError, syncStatus, switchActiveUser, toasts, dismissToast } = useMandal();
-  const [me, setMe] = useState(readMe);
 
-  useEffect(() => {
-    document.title = 'Mandal Staff';
-  }, []);
-
-  // Handover aur edit isi naam se save hote hain.
-  useEffect(() => {
-    if (me) switchActiveUser(me);
-  }, [me, switchActiveUser]);
-
-  const choose = (name: string) => {
-    setMe(name);
-    try {
-      if (name) window.localStorage.setItem(ME_KEY, name);
-      else window.localStorage.removeItem(ME_KEY);
-    } catch {
-      // Storage band ho to naam sirf is tab me rahega.
-    }
-  };
+  // Forms me yahi naam dikhta hai. Save karte waqt server login wala naam hi lagata hai.
+  useEffect(() => switchActiveUser(me), [me, switchActiveUser]);
 
   return (
     <div className="st-page">
@@ -68,8 +43,6 @@ function StaffWorkspace() {
         <div className="mw-loading" role="status">
           {loadError || 'Data aa raha hai…'}
         </div>
-      ) : !me ? (
-        <PickName onPick={choose} />
       ) : (
         <>
           <header className="st-top">
@@ -80,11 +53,11 @@ function StaffWorkspace() {
                 {syncStatus === 'live' ? '● Live' : syncStatus === 'connecting' ? 'Jud raha hai…' : 'Live nahi'}
               </span>
             </div>
-            <button type="button" className="st-top__me" onClick={() => choose('')} title="Naam badlo">
+            <button type="button" className="st-top__me" onClick={onLogout} title="Logout">
               <AvatarMedallion name={me} size={32} />
               <span>
                 <strong>{me}</strong>
-                <small>Naam badlo</small>
+                <small>Logout</small>
               </span>
             </button>
           </header>
@@ -94,51 +67,13 @@ function StaffWorkspace() {
               <span>{loadError || 'Live connection nahi hai. Dobara jud raha hai…'}</span>
             </div>
           )}
-          <StaffDesk key={me} me={me} />
+          <StaffDesk me={me} />
         </>
       )}
       <CandidateDrawer />
       <PipelineModals />
       <ToastContainer items={toasts} onDismiss={dismissToast} />
     </div>
-  );
-}
-
-function PickName({ onPick }: { onPick: (name: string) => void }) {
-  const { allStaffNames, activeCandidates } = useMandal();
-  const [query, setQuery] = useState('');
-  const shown = allStaffNames.filter((n) => n.toLowerCase().includes(query.trim().toLowerCase()));
-
-  return (
-    <main className="crm-lock-screen mw-setup">
-      <PaperCard className="crm-lock-card mw-setup-card">
-        <img src={mandalLogo} alt="Mandal WorkForce" className="mw-setup-logo" />
-        <h1 className="crm-lock-card__title">Aap kaun ho?</h1>
-        <p className="crm-lock-card__sub">
-          Apna naam chuno. Is phone ya computer par agli baar seedha aapka kaam khulega.
-        </p>
-        {allStaffNames.length > 8 && (
-          <SearchWell value={query} onChange={setQuery} placeholder="Naam khojo..." />
-        )}
-        <div className="st-names">
-          {shown.map((name) => {
-            const count = activeCandidates.filter(
-              (c) => c.stage !== 'rejected' && sameName(c.currentOwner, name),
-            ).length;
-            return (
-              <button key={name} type="button" className="st-name" onClick={() => onPick(name)}>
-                <AvatarMedallion name={name} size={34} />
-                <strong>{name}</strong>
-                {count > 0 && <small>{count} card</small>}
-              </button>
-            );
-          })}
-        </div>
-        <p className="crm-lock-card__sub st-names__help">
-          Naam list me nahi hai? Office se main pipeline ki Settings me add karwao.
-        </p>
-      </PaperCard>
-    </main>
   );
 }
 
@@ -253,16 +188,62 @@ function StaffDesk({ me }: { me: string }) {
   );
 }
 
+/** PIN login ke baad hi data mangwata hai. */
+function StaffSession({ recheck }: { recheck: () => void }) {
+  // undefined = abhi pata nahi, null = login chahiye
+  const [me, setMe] = useState<string | null | undefined>(undefined);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let timer = 0;
+    const check = () =>
+      api<{ name: string }>('GET', '/api/staff/me')
+        .then((res) => setMe(res.name))
+        .catch((err: unknown) => {
+          if (err instanceof ApiFailure && err.code === 'staff_login') return;
+          setError(failureText(err));
+          timer = window.setTimeout(check, 3000);
+        });
+    const onSignedOut = () => setMe(null);
+    window.addEventListener(SIGNED_OUT_EVENT, onSignedOut);
+    void check();
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener(SIGNED_OUT_EVENT, onSignedOut);
+    };
+  }, []);
+
+  const logout = async () => {
+    try {
+      await api('POST', '/api/staff/logout');
+      setMe(null);
+    } catch (err) {
+      window.alert(`Logout nahi hua: ${failureText(err)}`);
+    }
+  };
+
+  if (me === undefined) {
+    return (
+      <div className="mw-loading" role="status">
+        {error || 'Khul raha hai…'}
+      </div>
+    );
+  }
+  if (me === null) return <StaffLogin onLogin={setMe} />;
+  return (
+    <MandalProvider key={me} onServerLost={recheck} staffMode>
+      <StaffWorkspace me={me} onLogout={() => void logout()} />
+    </MandalProvider>
+  );
+}
+
 export function StaffApp() {
+  useEffect(() => {
+    document.title = 'Mandal Staff';
+  }, []);
   return (
     <SkeuoThemeProvider>
-      <SetupGate staffMode>
-        {(recheck) => (
-          <MandalProvider onServerLost={recheck} staffMode>
-            <StaffWorkspace />
-          </MandalProvider>
-        )}
-      </SetupGate>
+      <SetupGate staffMode>{(recheck) => <StaffSession recheck={recheck} />}</SetupGate>
     </SkeuoThemeProvider>
   );
 }

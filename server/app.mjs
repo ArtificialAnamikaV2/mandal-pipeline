@@ -1,6 +1,14 @@
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { assertNewPassword, checkPassword, createLimiter, createTokens } from './auth.mjs';
+import {
+  assertNewPassword,
+  assertPin,
+  checkPassword,
+  createLimiter,
+  createTokens,
+  readStaffCookie,
+  staffCookie,
+} from './auth.mjs';
 import { cleanDbConfig, createConfigStore } from './config.mjs';
 import { ApiError } from './contactsApi.mjs';
 import { explainDbError, isConnectionError, openDatabase, testDatabase } from './db.mjs';
@@ -13,7 +21,11 @@ const IMPORT_LIMIT = 30_000_000;
 
 /** staff.<domain> par sirf staff ka kaam chalta hai: delete, settings, import aur setup wahan se band. */
 const isStaffHost = (req) => /^staff\./i.test(req.headers.host ?? '');
+/** Main domain ke /staff page ki requests par bhi wahi niyam. */
+const isStaffRequest = (req) => isStaffHost(req) || req.headers['x-staff-app'] === '1';
+const STAFF_PUBLIC = /^(GET \/api\/(status|staff\/names)|POST \/api\/staff\/(login|logout))$/;
 const STAFF_ROUTES = [
+  /^GET \/api\/staff\/me$/,
   /^GET \/api\/(status|state|activity)$/,
   /^PATCH \/api\/candidates\/[^/]+$/,
   /^POST \/api\/candidates\/[^/]+\/handover$/,
@@ -49,6 +61,7 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.resolve('data
   const configStore = createConfigStore(dataDir);
   const realtime = createRealtime();
   const limiter = createLimiter();
+  const pinLimiter = createLimiter({ steps: [60, 300, 900, 3600], what: 'PIN' });
   const tokens = createTokens();
 
   let store = null;
@@ -156,6 +169,21 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.resolve('data
     }
   }
 
+  /** Cookie wala staff, agar wo abhi bhi list me hai aur uska PIN badla nahi. */
+  async function staffSession(req) {
+    const { secret, staff } = await requireStore().getStaffAuth();
+    const data = secret ? readStaffCookie(req, secret) : null;
+    const member = data && staff.find((s) => s.id === data.id);
+    return member?.pin && member.pin.id === data.pin ? member.name : null;
+  }
+
+  async function changeStaffAccess(name, work) {
+    const result = sendSettings(await work);
+    // PIN badla ya staff hata: uski khuli screens turant band.
+    realtime.disconnect((ws) => ws.staff?.toLowerCase() === String(name).trim().toLowerCase());
+    return result;
+  }
+
   const sendCandidate = (candidate) => {
     realtime.broadcast({ type: 'candidate', candidate });
     return { candidate };
@@ -249,7 +277,41 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.resolve('data
 
     'POST /api/staff/remove': async (req, body) => {
       requireToken(req);
-      return sendSettings(await requireStore().removeStaff(body.name));
+      return changeStaffAccess(body.name, requireStore().removeStaff(body.name));
+    },
+
+    'POST /api/staff/pin': async (req, body) => {
+      requireToken(req);
+      if (body.pin !== null) assertPin(body.pin);
+      return changeStaffAccess(body.name, requireStore().setStaffPin(body.name, body.pin));
+    },
+
+    'GET /api/staff/names': async () => {
+      const { staff } = await requireStore().getStaffAuth();
+      return { names: staff.map((s) => ({ name: s.name, hasPin: Boolean(s.pin) })) };
+    },
+
+    'GET /api/staff/me': async (req) => ({ name: await staffSession(req) }),
+
+    'POST /api/staff/login': async (req, body, res) => {
+      assertPin(body.pin);
+      const { secret, staff } = await requireStore().getStaffAuth();
+      const member = staff.find((s) => s.name === body.name);
+      if (!member?.pin) {
+        throw new ApiError(403, 'no_pin', 'Aapka PIN abhi nahi bana hai. Office se banwao.');
+      }
+      pinLimiter.attempt(member.id);
+      if (!(await checkPassword(body.pin, member.pin))) {
+        throw new ApiError(403, 'wrong_pin', 'PIN galat hai.');
+      }
+      pinLimiter.success(member.id);
+      res.setHeader('Set-Cookie', staffCookie(req, { id: member.id, pinId: member.pin.id, secret }));
+      return { name: member.name };
+    },
+
+    'POST /api/staff/logout': async (req, _body, res) => {
+      res.setHeader('Set-Cookie', staffCookie(req, null));
+      return {};
     },
 
     'POST /api/settings/list': async (req, body) => {
@@ -280,10 +342,10 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.resolve('data
     return { ...input, password: saved.password };
   }
 
-  async function candidateRoute(req, id, action, body) {
+  async function candidateRoute(req, id, action, body, staffName) {
     const db = requireStore();
     if (req.method === 'PATCH' && !action) {
-      return sendCandidate(await db.patchCandidate(id, body.patch, body.by));
+      return sendCandidate(await db.patchCandidate(id, body.patch, body.by, staffName));
     }
     if (req.method !== 'POST') throw new ApiError(405, 'method', 'Method not allowed');
     switch (action) {
@@ -320,9 +382,15 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.resolve('data
     res.end(req.method === 'HEAD' ? undefined : data);
   }
 
-  async function dispatch(req, pathname) {
-    if (isStaffHost(req) && !STAFF_ROUTES.some((r) => r.test(`${req.method} ${pathname}`))) {
-      throw new ApiError(403, 'staff_only', 'Ye kaam staff dashboard se nahi hota. Main pipeline kholo.');
+  async function dispatch(req, res, pathname) {
+    const routeKey = `${req.method} ${pathname}`;
+    let staffName = '';
+    if (isStaffRequest(req) && !STAFF_PUBLIC.test(routeKey)) {
+      if (!STAFF_ROUTES.some((r) => r.test(routeKey))) {
+        throw new ApiError(403, 'staff_only', 'Ye kaam staff dashboard se nahi hota. Main pipeline kholo.');
+      }
+      staffName = await staffSession(req);
+      if (!staffName) throw new ApiError(401, 'staff_login', 'PIN daal kar dobara login karo.');
     }
     const isWebhook = pathname === '/api/contacts' || pathname === '/api/new-contact';
     if (isWebhook && req.method === 'GET') {
@@ -338,6 +406,13 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.resolve('data
       body = await readBody(req, pathname === '/api/import' ? IMPORT_LIMIT : BODY_LIMIT);
     }
 
+    if (staffName) {
+      // Naam hamesha login se aata hai, browser ke bheje naam par bharosa nahi.
+      body.by = staffName;
+      body.expectedOwner = staffName;
+      if (body.patch && typeof body.patch === 'object') delete body.patch.currentOwner;
+    }
+
     if (isWebhook && req.method === 'POST') {
       const result = await requireStore().addFromWebhook(body);
       if (result.changed) sendCandidate(result.candidate);
@@ -351,11 +426,11 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.resolve('data
       ];
     }
 
-    const route = routes[`${req.method} ${pathname}`];
-    if (route) return [200, await route(req, body)];
+    const route = routes[routeKey];
+    if (route) return [200, await route(req, body, res)];
 
     const match = /^\/api\/candidates\/([^/]+)(?:\/([a-z]+))?$/.exec(pathname);
-    if (match) return [200, await candidateRoute(req, match[1], match[2], body)];
+    if (match) return [200, await candidateRoute(req, match[1], match[2], body, staffName)];
     throw new ApiError(404, 'not_found', 'Ye API maujood nahi hai.');
   }
 
@@ -385,7 +460,7 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.resolve('data
     }
 
     try {
-      const [status, payload] = await dispatch(req, pathname);
+      const [status, payload] = await dispatch(req, res, pathname);
       send(req, res, status, { ok: true, ...payload });
     } catch (err) {
       if (res.headersSent) {
@@ -405,7 +480,12 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.resolve('data
   return {
     handler,
     start,
-    attachWebSocket: realtime.attach,
+    attachWebSocket: (server) =>
+      realtime.attach(server, async (req) => {
+        if (!isStaffHost(req)) return { allowed: true, staff: '' };
+        const staff = await staffSession(req);
+        return { allowed: Boolean(staff), staff };
+      }),
     async close() {
       closed = true;
       clearTimeout(retryTimer);

@@ -24,6 +24,7 @@ import {
   TactileButton,
 } from '../../kit';
 import { DatabaseCard } from '../components/DatabaseCard';
+import { StaffPinCard } from '../components/StaffPinCard';
 import { useMandal } from '../store/MandalContext';
 import {
   DEFAULT_STAFF_NAMES,
@@ -196,6 +197,7 @@ export function SettingsPage() {
         </div>
       </PaperCard>
 
+      <StaffPinCard />
       <DatabaseCard />
 
       {/* 4 Dropdown Managers Grid */}

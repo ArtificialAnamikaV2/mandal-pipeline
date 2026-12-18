@@ -38,6 +38,13 @@ export type LiveMessage =
   | { type: 'reset' }
   | { type: 'ping' };
 
+export const SIGNED_OUT_EVENT = 'mandal-staff-signed-out';
+let staffApp = false;
+/** Staff dashboard khulte hi: har request par server staff ke niyam lagata hai. */
+export function enableStaffRules(): void {
+  staffApp = true;
+}
+
 export async function api<T = object>(
   method: 'GET' | 'POST' | 'PATCH',
   path: string,
@@ -51,6 +58,7 @@ export async function api<T = object>(
       method,
       headers: {
         Accept: 'application/json',
+        ...(staffApp ? { 'X-Staff-App': '1' } : {}),
         ...(method === 'GET' ? {} : { 'Content-Type': 'application/json' }),
         ...(settingsToken ? { 'X-Settings-Token': settingsToken } : {}),
       },
@@ -60,6 +68,7 @@ export async function api<T = object>(
     });
     const payload = (await res.json()) as { ok?: boolean; error?: string; code?: string };
     if (!res.ok || !payload.ok) {
+      if (payload.code === 'staff_login') window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
       throw new ApiFailure(payload.error || 'Server me error aaya.', payload.code || 'server_error');
     }
     return payload as T;
@@ -124,7 +133,9 @@ export function connectLive(handlers: {
       }
       handlers.onMessage(message);
     };
-    ws.onclose = () => {
+    ws.onclose = (event) => {
+      // 4001: office ne is staff ka PIN badla ya hataya. Turant login screen.
+      if (event.code === 4001) window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
       window.clearTimeout(silenceTimer);
       socket = null;
       handlers.onDown();
