@@ -1,0 +1,81 @@
+# Mandal Pipeline: chalane ki guide
+
+## 1. Apne computer par test
+
+1. XAMPP Control Panel kholo, **MySQL** ke saamne **Start** dabao.
+2. `start-local.bat` par double-click karo. Browser me `http://localhost:3000` khulega.
+3. **MySQL Setup** form me (XAMPP ke liye): host `127.0.0.1`, port `3306`, user `root`, password khaali,
+   database `mandal_pipeline`. Database aur tables apne aap ban jate hain.
+4. Ek password banao. Yahi delete aur Settings ke liye lagega. Staff login nahi hai.
+5. Live test: do alag browsers (Chrome + Edge) me kholo. Ek me add karo, doosre me turant dikhega.
+
+Office ke doosre computer/phone se test: `http://<is-computer-ka-IP>:3000` (Windows Firewall me Allow karo).
+
+## 2. VPS par (Docker + Traefik)
+
+Pehle purane database ka backup lo. Naya version purane `mandal_contacts` table ko hi use karta hai aur
+usme naye columns jodta hai:
+
+```bash
+docker exec <mysql-container> sh -c 'exec mysqldump -uapp -p"PASSWORD" app' > backup.sql
+```
+
+Poora folder (bina `node_modules`, `dist`, `data`) VPS par daalo, phir:
+
+```bash
+cd /opt/mandal-pipeline
+docker compose up -d --build
+docker compose logs -f mandal-pipeline
+```
+
+`https://pipeline.artificialanant.cloud` kholo aur **turant** MySQL Setup aur password poora karo. Setup
+hone tak jo bhi pehle link khole wo setup kar sakta hai.
+
+Setup form me host kya likhein:
+
+| MySQL kahan hai | Host |
+| --- | --- |
+| Docker container, isi `proxy` network me | container ka naam, jaise `mysql` |
+| Seedhe VPS par | `host.docker.internal` |
+
+Form ki jagah `.env` me `DB_HOST`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` bhi likh sakte ho (`.env.example` dekho).
+Settings screen se save ki hui details `.env` se upar maani jati hain.
+
+**Zaroori:** purane `docker-compose.yml` aur code me MySQL ka password khula likha tha. Ye code GitHub par
+gaya ho to MySQL user ka password badal do.
+
+### Domain private rakhna
+
+Login nahi hai, isliye jiske paas link hai wo candidates ke naam aur phone dekh aur edit kar sakta hai.
+`docker-compose.yml` me 2 line comment me hain jo app ko sirf office ke IP se kholti hain.
+
+### Purane browsers ka data
+
+Purana version edit/delete sirf browser me rakhta tha. Jis browser me purana data hai usme naya version
+kholte hi ek patti aayegi: **Database me bhejo** dabao. Ye usi domain par dikhegi jahan purana app chalta tha.
+
+## 3. Roz ka kaam
+
+- Backup: Dhyan & Reports > **Backup Export**. Wapas laana: **Restore JSON** (koi record mitata nahi).
+- Password bhool gaye:
+  - Computer: `npm run reset-password -- NayaPassword`
+  - VPS: `docker compose exec mandal-pipeline node server/reset-password.mjs NayaPassword`
+- Health check: `curl https://pipeline.artificialanant.cloud/health`
+
+## 4. Bahar se contact bhejna (API)
+
+```bash
+curl -X POST "https://pipeline.artificialanant.cloud/api/contacts" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Raju Patel","number":"9876543210","kisneBheja":"Neeraj Kumar","kiskoHandoverKiya":"Artificial Anant","trade":"Welder"}'
+```
+
+Naya contact: status `201`. Wahi number pehle se ho: status `200`, `"duplicate": true`, aur card ka stage waisa hi rehta hai.
+
+## 5. Developer ke liye
+
+```bash
+npm run dev            # live reload ke saath
+npm test               # screen tests
+TEST_DB_HOST=127.0.0.1 TEST_DB_USER=root TEST_DB_PASSWORD= npm run test:server   # asli MySQL tests
+```

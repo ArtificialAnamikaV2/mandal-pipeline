@@ -1,0 +1,11 @@
+node_modules
+dist
+data
+.git
+.env
+e2e
+*.pdf
+*.zip
+*.log
+*.bat
+*.tsbuildinfo
